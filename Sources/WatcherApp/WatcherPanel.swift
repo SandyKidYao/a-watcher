@@ -88,11 +88,12 @@ struct WatcherPanel: View {
         }
     }
     /// Account rings on the left; local token total, refresh and quit on the right.
+    /// Only Agents with an account quota get a ring; the others are on the detail page.
     private var footer: some View {
         VStack(spacing: 0) {
             Divider().padding(.horizontal, 12)
             HStack(spacing: 3) {
-                ForEach(AgentProvider.allCases, id: \.self) { provider in
+                ForEach(AgentProvider.allCases.filter { $0.source.quotaClient != nil }, id: \.self) { provider in
                     quotaButton(provider, remaining: model.accountQuota(provider)?.windows.first(where: provider.source.weeklyWindow)?.remainingPercent)
                 }
                 Spacer(minLength: 2)
@@ -224,8 +225,16 @@ struct WatcherPanel: View {
                 Divider().padding(.vertical, 2)
                 noteRow("clock", "右侧时间是距最近记录，不是工作时长")
                 noteRow("circle.dashed", "3 分钟无新记录显示待确认，不代表已完成")
+                Divider().padding(.vertical, 2)
+                Text(appVersion).font(.system(size: 10)).foregroundStyle(secondary).textSelection(.enabled)
             }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14)
         }
+    }
+    private var appVersion: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        guard Bundle.main.bundleURL.pathExtension == "app", let version = info["CFBundleShortVersionString"] as? String else { return "a-watcher 开发版本" }
+        let build = info["CFBundleVersion"] as? String
+        return "a-watcher \(version)" + (build.map { $0 == version ? "" : " (\($0))" } ?? "")
     }
     private func iconRow(_ state: ActivityUpdate, _ title: String, _ description: String) -> some View {
         HStack(spacing: 10) {
