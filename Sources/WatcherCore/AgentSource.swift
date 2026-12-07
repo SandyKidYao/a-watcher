@@ -33,6 +33,11 @@ struct LedgerPolicy: Sendable {
         try store.mergeStreamingResponse(record, path: path)
     })
 
+    /// Records carry globally stable identities; copies collapse in canonical_usage.
+    static let identified = Self(insert: { store, record, path, _ in
+        try store.insertUsage(record, path: path, excluded: false)
+    })
+
     static let piEntries = Self(insert: { store, record, path, fork in
         if fork {
             try store.run("UPDATE forks SET resolved=0 WHERE session=? AND resolved=1", [.text(record.sessionID)])
@@ -63,6 +68,33 @@ public struct AgentSource: Sendable {
     public var automaticQuotaInterval: TimeInterval = 0
     public var quotaClient: (@Sendable (URL, URL) -> any AgentQuotaClient)? = nil
     public var weeklyWindow: @Sendable (QuotaWindow) -> Bool = { _ in false }
+    /// Shown on the detail page when the source has no account quota client.
+    public var quotaNote = "额度取决于模型服务商"
+    /// Session log format generation encoded in a file name; nil = not a log.
+    var generation: @Sendable (String) -> Int? = { $0.hasSuffix(".jsonl") ? 0 : nil }
+    /// When set, each session directory contributes only its newest generation,
+    /// and that generation must equal this value to be parsed.
+    var currentGeneration: Int? = nil
+    /// Paths relative to a transcript directory that indicate storage this build cannot read.
+    var unsupportedMarkers: [String] = []
+
+    public func isTranscript(_ url: URL) -> Bool { generation(url.lastPathComponent) != nil }
+    /// Provisional session identity before the header is read. Sources whose
+    /// file names repeat across sessions must wait for the header instead.
+    func provisionalID(_ url: URL) -> String { currentGeneration == nil ? url.deletingPathExtension().lastPathComponent : "" }
+    /// Choose readable logs; count files left unread because of their format.
+    func selectTranscripts(_ urls: [URL]) -> (urls: [URL], unsupported: Int) {
+        guard let current = currentGeneration else { return (urls, 0) }
+        var newest: [String: (URL, Int)] = [:]
+        for url in urls {
+            guard let version = generation(url.lastPathComponent) else { continue }
+            let folder = url.deletingLastPathComponent().path
+            if let known = newest[folder], known.1 > version || (known.1 == version && known.0.pathExtension == "zstd") { continue }
+            newest[folder] = (url, version)
+        }
+        let chosen = Set(newest.values.filter { $0.1 == current }.map(\.0))
+        return (urls.filter { chosen.contains($0) }, newest.count - chosen.count)
+    }
 
     public func sessionOverride(_ argument: String?) -> URL? {
         guard let key = sessionDirectoryEnvironment, let path = argument ?? ProcessInfo.processInfo.environment[key], !path.isEmpty else { return nil }
@@ -83,6 +115,7 @@ extension AgentProvider {
         case .codex: Self.codexSource
         case .claude: Self.claudeSource
         case .pi: Self.piSource
+        case .dsh: Self.dshSource
         }
     }
     private static let codexSource = AgentSource(
@@ -121,4 +154,34 @@ extension AgentProvider {
             PiStatusReader(directory: directory.appendingPathComponent("pi-status"), agentRoot: root)
         }
     )
+
+    /// DeepSeek Harness keeps one directory per session holding
+    /// `session[.vN].jsonl[.zstd]`; readers use the newest generation.
+    private static let dshSource: AgentSource = {
+        var source = AgentSource(
+            name: "DeepSeek Harness", shortName: "DSH", directories: ["sessions"],
+            environmentKey: "DSH_HOME", defaultHome: ".dsh", watchDirectory: "sessions",
+            ledger: .identified, parser: { state, _ in DshParser(state: state) },
+            headerDirectory: { $0["type"] as? String == "session" ? $0["cwd"] as? String : nil },
+            symbol: "d.circle"
+        )
+        source.quotaNote = "DeepSeek Harness 没有 7 日额度窗口"
+        source.generation = dshGeneration
+        source.currentGeneration = DshParser.formatVersion
+        source.unsupportedMarkers = [".segments"] // optional SQLite session backend
+        return source
+    }()
 }
+
+/// `session.jsonl[.zstd]` is generation 0; `session.vN.jsonl[.zstd]` is N.
+@Sendable func dshGeneration(_ name: String) -> Int? {
+    var stem = Substring(name)
+    if stem.hasSuffix(".zstd") { stem = stem.dropLast(5) }
+    guard stem.hasSuffix(".jsonl"), stem.hasPrefix("session") else { return nil }
+    stem = stem.dropLast(6).dropFirst(7)
+    if stem.isEmpty { return 0 }
+    guard stem.hasPrefix(".v"), let version = Int(stem.dropFirst(2)), version > 0, version < 1000,
+          String(version) == stem.dropFirst(2) else { return nil }
+    return version
+}
+

@@ -12,6 +12,8 @@ date: 2026-11-06
 
 `AgentIndex` 和 `LiveStatusReader` 通过同一工厂恢复解析器。前者按预算读取追加内容并更新对应来源的 SQLite 账本，后者响应文件事件。Codex 根据父子会话的用量前缀排除继承，Claude 按响应身份合并流式记录，Pi 按父文件和条目身份排除 fork 复制。旧的 Codex/Claude 数据库名称和游标编码继续有效。历史页完全从账本读取。
 
+DeepSeek Harness（2026-12-07）每个会话一个目录，同目录只读取最高版本的 `session[.vN].jsonl[.zstd]`，仅解析 v4。`TranscriptReader` 是统一读取入口：明文按行推进；Zstandard 日志由 `ZstdLineReader` 读帧头和块头定位完整帧，经内置 libzstd 解码并校验后才交付整帧的行和提交游标。写到一半的尾帧等待补齐，损坏帧跳过计数，无法分帧的剩余部分持续标记。冷启动读大文件时，从尾部附近的帧边界开始读。帧解码窗口上限 64 MiB。用量以 `message.id` 和 `compactionId` 为账本键，fork 复制的记录由 `canonical_usage` 合并为一条，不依赖父文件。状态只由当前状态和单个事件决定，实时读取器不保存解析器内部状态。
+
 Pi 的可选扩展在 Pi 进程内运行，将小型状态快照原子写入应用数据目录的 `pi-status/`。文件事件驱动状态更新，每个活动实例在工作或等待期间每分钟提供新证据。会话、目录、时间和状态是允许传输的元数据。一个有界的完成时间列表可恢复被文件系统合并的短任务通知，初始化时建立未读基线。超过三分钟无新证据时按待确认处理。默认数据目录为 `~/Library/Application Support/a-watcher`，测试可在 Pi 侧设置 `A_WATCHER_DATA_DIR` 配合应用的 `--data-dir`。
 
 ## 运行形态

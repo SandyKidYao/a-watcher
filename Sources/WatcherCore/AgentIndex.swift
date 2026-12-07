@@ -11,7 +11,9 @@ public actor AgentIndex {
     private var knownURLs: [URL] = []
     private var unreadablePaths: Set<String> = []
     private var compressedCount = 0
+    private var unsupportedCount = 0
     private var invalidated = true
+    private var discovered = false
     public init(root: URL, database: URL, provider: AgentProvider = .codex, sessionDirectory: URL? = nil) throws {
         self.provider = provider
         self.root = root.standardizedFileURL.resolvingSymlinksInPath()
@@ -22,7 +24,7 @@ public actor AgentIndex {
         var repaired: [IndexedFile] = []
         for (path, var file) in files where file.parser.session.projectDirectory == nil {
             let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
-            guard url.pathExtension == "jsonl", sourceRoots.contains(where: { url.path.hasPrefix($0) }) else { continue }
+            guard provider.source.isTranscript(url), sourceRoots.contains(where: { url.path.hasPrefix($0) }) else { continue }
             let session = SessionProject.restoring(file.parser.session, from: url, provider: provider)
             if session != file.parser.session {
                 file.parser.session = session; files[path] = file; repaired.append(file)
@@ -40,7 +42,7 @@ public actor AgentIndex {
         guard (1900...9998).contains(year), let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
               let end = calendar.date(byAdding: .year, value: 1, to: start) else { return UsageHistory() }
         var result = try store.history(from: start, until: min(end, now.addingTimeInterval(1)), calendar: calendar)
-        result.isPartial = result.isPartial || !unreadablePaths.isEmpty || knownURLs.isEmpty || compressedCount > 0 || files.values.contains {
+        result.isPartial = result.isPartial || !unreadablePaths.isEmpty || !discovered || compressedCount > 0 || unsupportedCount > 0 || files.values.contains {
             !$0.complete || $0.skipped > 0 || $0.parser.malformed > 0 || $0.cursor.dropping
         }
         // Unresolved inherited history is excluded from the ledger; propagate
@@ -81,7 +83,7 @@ public actor AgentIndex {
                 try store.begin()
                 do {
                     if reset { try store.resetFile(url.path) }
-                    let result = try LineReader.read(url, cursor: cursor, byteBudget: budget) { line, offset in
+                    let result = try TranscriptReader.read(url, cursor: cursor, byteBudget: budget) { line, offset in
                         let records = parser.consume(line, offset: offset)
                         for record in records { try provider.source.ledger.insert(store, record, url.path, parser.state.session.parentID != nil) }
                     }
@@ -106,6 +108,7 @@ public actor AgentIndex {
         snapshot.usage.indexing = knownURLs.contains { !unreadablePaths.contains($0.path) && files[$0.path]?.complete != true }
         snapshot.usage.skippedLines = files.values.reduce(0) { $0 + $1.skipped + $1.parser.malformed + ($1.cursor.dropping ? 1 : 0) }
         snapshot.usage.compressedFiles = compressedCount
+        snapshot.usage.unsupportedFiles = unsupportedCount
         var sessions: [String: SessionRecord] = [:]
         for url in knownURLs {
             guard let file = files[url.path], !file.parser.session.id.isEmpty else { continue }
@@ -121,7 +124,9 @@ public actor AgentIndex {
     }
     private func discover() {
         var urls: [URL] = [], seen: Set<String> = []
-        compressedCount = 0
+        compressedCount = 0; unsupportedCount = 0
+        // An Agent that is not installed has no local usage; that is complete, not unknown.
+        discovered = true
         unreadablePaths.removeAll()
         for directory in directories {
             // A source not installed on this Mac is optional. Permission and
@@ -131,6 +136,7 @@ public actor AgentIndex {
                 if errno != ENOENT { unreadablePaths.insert(directory.path) }
                 continue
             }
+            for marker in provider.source.unsupportedMarkers where FileManager.default.fileExists(atPath: directory.appendingPathComponent(marker).path) { unsupportedCount += 1 }
             var failures: Set<String> = []
             guard let enumerator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles], errorHandler: { url, _ in
                 failures.insert(url.path); return true
@@ -139,12 +145,14 @@ public actor AgentIndex {
             for case let url as URL in enumerator {
                 if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { enumerator.skipDescendants(); continue }
                 if url.pathExtension == "zst" { compressedCount += 1; continue }
-                guard url.pathExtension == "jsonl" else { continue }
+                guard provider.source.isTranscript(url) else { continue }
                 // The active directory wins over its archived equivalent.
                 let relative = String(url.path.dropFirst(directory.path.count))
                 if seen.insert(relative).inserted { urls.append(url) }
             }
         }
+        let selection = provider.source.selectTranscripts(urls)
+        urls = selection.urls; unsupportedCount += selection.unsupported
         knownURLs = urls.sorted {
             let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast

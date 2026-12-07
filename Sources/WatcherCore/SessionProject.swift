@@ -25,7 +25,7 @@ public enum SessionProject {
     private enum HeaderFound: Error { case directory(String) }
     private static func initialDirectory(in url: URL, provider: AgentProvider) -> String? {
         do {
-            _ = try LineReader.read(url, cursor: ReadCursor(), byteBudget: 2 * 1024 * 1024) { line, _ in
+            _ = try TranscriptReader.read(url, cursor: ReadCursor(), byteBudget: 2 * 1024 * 1024) { line, _ in
                 guard let record = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
                 if let cwd = provider.source.headerDirectory(record), cwd.hasPrefix("/"), cwd.utf8.count <= 4096 { throw HeaderFound.directory(cwd) }
             }

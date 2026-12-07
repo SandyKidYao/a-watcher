@@ -13,7 +13,7 @@ import WatcherCore
         do {
             switch args.first {
             case "quota":
-                guard let client = provider.source.quotaClient?(root, directory) else { print("额度取决于模型服务商"); exit(1) }
+                guard let client = provider.source.quotaClient?(root, directory) else { print(provider.source.quotaNote); exit(1) }
                 let snapshot = try await client.refresh(manual: true)
                 let data = try JSONEncoder().encode(snapshot)
                 print(String(decoding: data, as: UTF8.self))
@@ -25,7 +25,7 @@ import WatcherCore
                 let result: [String: Any] = ["tokens": (usage.records == 0 && (usage.isPartial || usage.filesTotal == 0)) ? NSNull() as Any : usage.tokens.total, "input": usage.tokens.input, "cached": usage.tokens.cached,
                     "output": usage.tokens.output, "reasoning": usage.tokens.reasoning, "records": usage.records,
                     "sessions": snapshot.sessions.count, "partial": usage.isPartial, "skippedLines": usage.skippedLines,
-                    "incompleteRequests": usage.incompleteRequests, "unresolvedForks": usage.unresolvedForks, "compressedFiles": usage.compressedFiles,
+                    "incompleteRequests": usage.incompleteRequests, "unresolvedForks": usage.unresolvedForks, "compressedFiles": usage.compressedFiles, "unsupportedFiles": usage.unsupportedFiles,
                     "unreadableSources": usage.unreadableSources, "files": usage.filesTotal, "models": usage.byModel.map { ["model": $0.name, "tokens": $0.tokens] as [String: Any] }]
                 print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self))
             case "doctor":
@@ -36,7 +36,7 @@ import WatcherCore
 
                 print(String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self))
             default:
-                print("watcherctl scan|quota|doctor [--provider codex|claude|pi] [--codex-home PATH] [--claude-home PATH] [--pi-home PATH] [--pi-session-dir PATH] [--data-dir PATH] [--days N]")
+                print("watcherctl scan|quota|doctor [--provider codex|claude|pi|dsh] [--codex-home PATH] [--claude-home PATH] [--pi-home PATH] [--pi-session-dir PATH] [--dsh-home PATH] [--data-dir PATH] [--days N]")
             }
         } catch let failure as QuotaFailure {
             FileHandle.standardError.write(Data("\(failure.message(for: provider))\n".utf8)); exit(1)
