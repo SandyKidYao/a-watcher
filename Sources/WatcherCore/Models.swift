@@ -3,7 +3,7 @@ import CoreFoundation
 import CryptoKit
 
 public enum AgentProvider: String, Codable, Sendable, CaseIterable {
-    case codex, claude, pi
+    case codex, claude, pi, dsh
     public var name: String { source.name }
 }
 
@@ -78,6 +78,8 @@ public struct SessionRecord: Codable, Sendable, Equatable, Identifiable {
     public var source: String
     public var confirmedCompletions: [Date]?
     public var tool: String?
+    /// The pending question or approval that holds a waiting status, when the source names it.
+    public var waitingFor: String?
     public init(id: String = "", project: String = "Codex", directory: String = "", model: String = "unknown", parentID: String? = nil, status: SessionStatus = .unknown, observedAt: Date = .distantPast, source: String = "日志", tool: String? = nil) {
         self.id = id; self.project = project; self.directory = directory; self.model = model; self.parentID = parentID
         self.status = status; self.observedAt = observedAt; self.source = source; self.tool = tool
@@ -98,12 +100,14 @@ public struct UsageSummary: Sendable {
     public var skippedLines: Int = 0
     public var unresolvedForks: Int = 0
     public var compressedFiles: Int = 0
+    /// Session logs in a format generation this build does not parse.
+    public var unsupportedFiles: Int = 0
     public var unreadableSources: Int = 0
     public var incompleteRequests: Int = 0
     public var indexing: Bool = false
     public var filesDone: Int = 0
     public var filesTotal: Int = 0
-    public var isPartial: Bool { unreadableSources > 0 || indexing || skippedLines > 0 || unresolvedForks > 0 || compressedFiles > 0 || incompleteRequests > 0 }
+    public var isPartial: Bool { unreadableSources > 0 || indexing || skippedLines > 0 || unresolvedForks > 0 || compressedFiles > 0 || unsupportedFiles > 0 || incompleteRequests > 0 }
     public init() {}
 }
 public struct IndexSnapshot: Sendable {

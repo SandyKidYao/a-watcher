@@ -244,7 +244,7 @@ import Sparkle
         guard let model else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let now = Date()
-        let exampleModels: [AgentProvider: String] = [.codex: "gpt-5-codex", .claude: "claude-sonnet", .pi: "local"]
+        let exampleModels: [AgentProvider: String] = [.codex: "gpt-5-codex", .claude: "claude-sonnet", .pi: "local", .dsh: "deepseek-v4-flash"]
         func session(_ provider: AgentProvider, _ id: String, _ project: String, _ status: SessionStatus, _ age: TimeInterval) -> SessionRecord {
             var record = SessionRecord(id: "showcase-\(id)", project: project, directory: "/Users/demo/\(project)", model: exampleModels[provider] ?? "unknown", status: status, observedAt: now.addingTimeInterval(-age))
             record.provider = provider; record.projectDirectory = record.directory
@@ -260,7 +260,10 @@ import Sparkle
         var pi = IndexSnapshot()
         pi.sessions = [session(.pi, "8", "pi-tools", .unknown, 45)]
         pi.usage.tokens = TokenUsage(input: 2500, output: 500); pi.usage.filesDone = 1; pi.usage.filesTotal = 1
-        model.snapshots = [.codex: codex, .claude: claude, .pi: pi]
+        var dsh = IndexSnapshot()
+        dsh.sessions = [session(.dsh, "9", "harness-lab", .running, 20)]
+        dsh.usage.tokens = TokenUsage(input: 1_240_000, cached: 980_000, output: 36_000); dsh.usage.filesDone = 3; dsh.usage.filesTotal = 3
+        model.snapshots = [.codex: codex, .claude: claude, .pi: pi, .dsh: dsh]
         model.readyProviders = Set(AgentProvider.allCases)
         func snapshot(_ windows: [[String: Any]]) -> QuotaSnapshot? {
             let object: [String: Any] = ["binding": "showcase", "capturedAt": now.timeIntervalSinceReferenceDate, "windows": windows, "unlimitedCredits": false]
@@ -300,6 +303,7 @@ import Sparkle
         model.navigate(.home); await shot("home"); await shot("home-dark", dark: true)
         model.showDetail(.claude); await shot("detail")
         model.showDetail(.pi); await shot("pi-detail")
+        model.showDetail(.dsh); await shot("dsh-detail")
         model.navigate(.history); model.applyShowcaseHistory(sources); await shot("history")
         model.navigate(.help); await shot("help")
         exportIconStates(to: directory)

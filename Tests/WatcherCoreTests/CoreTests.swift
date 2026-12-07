@@ -802,6 +802,10 @@ func piStatusBridgeAndCoalescedCompletions() async throws {
         do { try await skippedLiveRecordsRemainUnknown(); print("PASS skippedLiveRecordsRemainUnknown") } catch { failures += 1; print("FAIL skippedLiveRecordsRemainUnknown: \(error)") }
         do { try await piLedgerResolvesNonPrefixForksAndUsageKinds(); print("PASS piLedgerResolvesNonPrefixForksAndUsageKinds") } catch { failures += 1; print("FAIL piLedgerResolvesNonPrefixForksAndUsageKinds: \(error)") }
         do { try await piStatusBridgeAndCoalescedCompletions(); print("PASS piStatusBridgeAndCoalescedCompletions") } catch { failures += 1; print("FAIL piStatusBridgeAndCoalescedCompletions: \(error)") }
+        do { try dshZstdFramesAdvanceOnlyWhenComplete(); print("PASS dshZstdFramesAdvanceOnlyWhenComplete") } catch { failures += 1; print("FAIL dshZstdFramesAdvanceOnlyWhenComplete: \(error)") }
+        do { try await dshLedgerDedupesForksAndSelectsGenerations(); print("PASS dshLedgerDedupesForksAndSelectsGenerations") } catch { failures += 1; print("FAIL dshLedgerDedupesForksAndSelectsGenerations: \(error)") }
+        do { try await dshLiveStatusFollowsTurnEvents(); print("PASS dshLiveStatusFollowsTurnEvents") } catch { failures += 1; print("FAIL dshLiveStatusFollowsTurnEvents: \(error)") }
+        do { try await dshLiveBootstrapUsesFrameBoundary(); print("PASS dshLiveBootstrapUsesFrameBoundary") } catch { failures += 1; print("FAIL dshLiveBootstrapUsesFrameBoundary: \(error)") }
         let nativeEvents = CommandLine.arguments.contains("--native-file-events")
         if nativeEvents {
             do { try await nativeOpenLogAppendsRemainObservable(); print("PASS nativeOpenLogAppendsRemainObservable") } catch { failures += 1; print("FAIL nativeOpenLogAppendsRemainObservable: \(error)") }
@@ -850,7 +854,7 @@ func piStatusBridgeAndCoalescedCompletions() async throws {
         do { try await projectAnchorSurvivesIndexRestart(); print("PASS projectAnchorSurvivesIndexRestart") } catch { failures += 1; print("FAIL projectAnchorSurvivesIndexRestart: \(error)") }
         do { try staleOrUnknownEvidenceShowsIdleIcon(); print("PASS staleOrUnknownEvidenceShowsIdleIcon") } catch { failures += 1; print("FAIL staleOrUnknownEvidenceShowsIdleIcon: \(error)") }
         do { try workingCountExcludesWaitingAndStaleSessions(); print("PASS workingCountExcludesWaitingAndStaleSessions") } catch { failures += 1; print("FAIL workingCountExcludesWaitingAndStaleSessions: \(error)") }
-        print("\(46 + (nativeEvents ? 2 : 0)) checks, \(failures) failures")
+        print("\(50 + (nativeEvents ? 2 : 0)) checks, \(failures) failures")
         if failures > 0 { exit(1) }
     }
 }

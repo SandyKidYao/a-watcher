@@ -26,7 +26,7 @@ public final class SourceWatcher: @unchecked Sendable {
             let rescan = (0..<count).contains { eventFlags[$0] & UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagEventIdsWrapped) != 0 }
             let relevant = rescan ? [object.root.path] : list.enumerated().compactMap { index, path -> String? in
                 let directory = eventFlags[index] & UInt32(kFSEventStreamEventFlagItemIsDir) != 0
-                return directory || path.hasSuffix(".jsonl") || path.hasSuffix(".jsonl.zst") || path.hasSuffix("auth.json") ? path : nil
+                return directory || path.hasSuffix(".jsonl") || path.hasSuffix(".jsonl.zst") || path.hasSuffix(".jsonl.zstd") || path.hasSuffix("auth.json") ? path : nil
             }
             if !relevant.isEmpty { object.changed(relevant) }
         }
@@ -42,7 +42,7 @@ public final class SourceWatcher: @unchecked Sendable {
         guard !stopped else { return }
         let incoming = Set(paths.compactMap { path -> String? in
             let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
-            return url.pathExtension == "jsonl" && url.path.hasPrefix(root.path + "/") ? url.path : nil
+            return ["jsonl", "zstd"].contains(url.pathExtension) && url.path.hasPrefix(root.path + "/") ? url.path : nil
         })
         guard !incoming.isSubset(of: Set(fileSources.keys)) else { return }
         let candidates = incoming.union(fileSources.keys).compactMap { path -> (String, Date)? in

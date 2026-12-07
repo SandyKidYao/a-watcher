@@ -68,7 +68,7 @@ public actor LiveStatusReader {
                     sessions.removeValue(forKey: path); cursors.removeValue(forKey: path)
                 }
                 var state = ParserState()
-                state.session = sessions[path] ?? SessionRecord(id: url.deletingPathExtension().lastPathComponent, project: provider.name)
+                state.session = sessions[path] ?? SessionRecord(id: provider.source.provisionalID(url), project: provider.name)
                 state.session.provider = provider
                 var parser = provider.source.parser(state, url.deletingPathExtension().lastPathComponent)
                 func consume(_ line: Data, _ offset: UInt64) { _ = parser.consume(line, offset: offset) }
@@ -77,27 +77,29 @@ public actor LiveStatusReader {
                     guard remaining >= 4 * 1024 * 1024 else { queued.insert(path); return }
                     // Bootstrap only: recover metadata from a bounded header,
                     // then recent evidence. An unobserved gap stays unknown.
-                    if let header = try? LineReader.read(url, cursor: ReadCursor(), byteBudget: 2 * 1024 * 1024, consume: consume) { remaining -= header.bytesRead }
+                    if let header = try? TranscriptReader.read(url, cursor: ReadCursor(), byteBudget: 2 * 1024 * 1024, consume: consume) { remaining -= header.bytesRead }
                     parser.state.session.status = .unknown
-                    cursor = ReadCursor(offset: size - 2 * 1024 * 1024, dropping: true)
+                    // Compressed logs resume at a frame boundary near the tail.
+                    cursor = TranscriptReader.tailCursor(url, size: size, keep: 2 * 1024 * 1024) ?? ReadCursor(offset: size, dropping: true)
                 }
                 let budget = min(remaining, 2 * 1024 * 1024)
-                guard let result = try? LineReader.read(url, cursor: cursor, byteBudget: budget, lineLimit: 1024 * 1024, consume: consume) else { return }
+                guard let result = try? TranscriptReader.read(url, cursor: cursor, byteBudget: budget, lineLimit: 1024 * 1024, consume: consume) else { return }
                 remaining -= result.bytesRead
                 sessions[path] = parser.state.session
                 // Missing oversized records must not preserve a false working
                 // or completed state. Later evidence/accounting may refine it.
-                if result.skipped > 0 { sessions[path]?.status = .unknown }
+                if result.skipped > 0 || (result.cursor.dropping && TranscriptReader.isCompressed(url)) { sessions[path]?.status = .unknown }
                 cursors[path] = result.cursor; identities[path] = identity
-                if result.bytesRead == budget, result.cursor.offset < size { queued.insert(path) }
+                if result.bytesRead >= budget, result.cursor.offset < size { queued.insert(path) }
             }
         }
-        return SessionRecord.latest(Array(sessions.values), now: now)
+        // A log whose header has not been read yet has no identity to report.
+        return SessionRecord.latest(sessions.values.filter { !$0.id.isEmpty }, now: now)
     }
     private func enqueue(_ path: String, now: Date) {
         let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
         guard url.path == root.path || bases.contains(where: { url.path == $0.path || url.path.hasPrefix($0.path + "/") }) else { return }
-        if url.pathExtension == "jsonl" { queued.insert(url.path); watchPaths.insert(url.path); return }
+        if provider.source.isTranscript(url) { queued.insert(url.path); watchPaths.insert(url.path); return }
         // Directory/drop/root events trigger metadata discovery, never a usage
         // reindex. Do not traverse unrelated Codex plugins, caches or auth files.
         for base in bases where url.path == root.path || base.path == url.path || base.path.hasPrefix(url.path + "/") || url.path.hasPrefix(base.path + "/") {
@@ -106,7 +108,7 @@ public actor LiveStatusReader {
             for case let candidate as URL in enumerator {
                 guard let metadata = try? candidate.resourceValues(forKeys: [.contentModificationDateKey, .isSymbolicLinkKey]) else { continue }
                 if metadata.isSymbolicLink == true { enumerator.skipDescendants(); continue }
-                guard candidate.pathExtension == "jsonl" else { continue }
+                guard provider.source.isTranscript(candidate) else { continue }
                 let canonical = candidate.resolvingSymlinksInPath().path
                 if sessions[canonical] != nil || (metadata.contentModificationDate ?? .distantPast) > now.addingTimeInterval(-86400) { queued.insert(canonical) }
             }

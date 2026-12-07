@@ -88,11 +88,12 @@ struct WatcherPanel: View {
         }
     }
     /// Account rings on the left; local token total, refresh and quit on the right.
+    /// Only Agents with an account quota get a ring; the others are on the detail page.
     private var footer: some View {
         VStack(spacing: 0) {
             Divider().padding(.horizontal, 12)
             HStack(spacing: 3) {
-                ForEach(AgentProvider.allCases, id: \.self) { provider in
+                ForEach(AgentProvider.allCases.filter { $0.source.quotaClient != nil }, id: \.self) { provider in
                     quotaButton(provider, remaining: model.accountQuota(provider)?.windows.first(where: provider.source.weeklyWindow)?.remainingPercent)
                 }
                 Spacer(minLength: 2)
@@ -118,7 +119,7 @@ struct WatcherPanel: View {
                 QuotaRing(remaining: remaining, stale: model.accountQuotaError(provider) != nil)
             }.frame(height: 28).padding(.horizontal, 1).contentShape(Rectangle())
         }.buttonStyle(QuietButtonStyle())
-            .help(provider.name + " · 7 日剩余 " + (remaining.map { "\($0)%" } ?? "暂不可用") + (model.accountQuotaError(provider) != nil ? " · 数据未刷新" : "") + "；点击查看详情")
+            .help(provider.name + " · " + (provider.source.quotaClient == nil ? provider.source.quotaNote : "7 日剩余 " + (remaining.map { "\($0)%" } ?? "暂不可用")) + (model.accountQuotaError(provider) != nil ? " · 数据未刷新" : "") + "；点击查看详情")
             .accessibilityLabel(provider.name + "，7 日剩余 " + (remaining.map { "\($0)%" } ?? "未知") + "，查看详情")
     }
     /// One page per Agent: account quota (all devices) above local usage (this Mac).
@@ -126,12 +127,10 @@ struct WatcherPanel: View {
         let provider = model.detailProvider
         return ScrollView {
             VStack(alignment: .leading, spacing: 11) {
-                HStack(spacing: 8) {
-                    AgentIcon(provider: provider, size: 26)
-                    Text(provider.name).font(.system(size: 14, weight: .semibold))
-                    Spacer(minLength: 6)
-                    Picker("Agent", selection: Binding(get: { model.detailProvider }, set: { model.showDetail($0) })) { ForEach(AgentProvider.allCases, id: \.self) { Text($0.source.shortName).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden().controlSize(.small).frame(width: 150)
+                // Long Agent names move the switcher onto its own row.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { detailTitle(provider); Spacer(minLength: 6); detailPicker }
+                    VStack(alignment: .leading, spacing: 8) { detailTitle(provider); detailPicker }
                 }
                 sectionTitle("账户额度", "账户 · 含其他设备")
                 if let quota = model.accountQuota(provider) {
@@ -160,7 +159,7 @@ struct WatcherPanel: View {
                     }
                     row("采集", quota.capturedAt.formatted(date: .omitted, time: .shortened))
                 } else if model.accountQuotaError(provider) == nil {
-                    Text(provider.source.quotaClient == nil ? "额度取决于模型服务商" : "暂无额度数据").font(.system(size: 11)).foregroundStyle(secondary)
+                    Text(provider.source.quotaClient == nil ? provider.source.quotaNote : "暂无额度数据").font(.system(size: 11)).foregroundStyle(secondary)
                 }
                 if let error = model.accountQuotaError(provider) { Text(error.message(for: provider)).font(.system(size: 11)).foregroundStyle(amber).fixedSize(horizontal: false, vertical: true) }
                 Divider().padding(.vertical, 2)
@@ -181,9 +180,19 @@ struct WatcherPanel: View {
                 ForEach(model.detailUsage.byModel.prefix(8)) { row($0.name, compactNumber($0.tokens)) }
                 Text("¹ 已含在输入或输出中，不重复相加。").font(.system(size: 10)).foregroundStyle(secondary)
                 if model.detailUsage.unreadableSources > 0 { row("来源不可读", "部分目录或文件缺少访问权限") }
-                if model.detailUsage.isPartial { Text("跳过 \(model.detailUsage.skippedLines) 行 · 未完成请求 \(model.detailUsage.incompleteRequests) · 待确认继承 \(model.detailUsage.unresolvedForks) · 压缩文件 \(model.detailUsage.compressedFiles)").font(.system(size: 10)).foregroundStyle(secondary) }
+                if model.detailUsage.isPartial { Text("跳过 \(model.detailUsage.skippedLines) 行 · 未完成请求 \(model.detailUsage.incompleteRequests) · 待确认继承 \(model.detailUsage.unresolvedForks) · 压缩文件 \(model.detailUsage.compressedFiles)" + (model.detailUsage.unsupportedFiles > 0 ? " · 未支持格式 \(model.detailUsage.unsupportedFiles)" : "")).font(.system(size: 10)).foregroundStyle(secondary) }
             }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14)
         }
+    }
+    private func detailTitle(_ provider: AgentProvider) -> some View {
+        HStack(spacing: 8) {
+            AgentIcon(provider: provider, size: 26)
+            Text(provider.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).fixedSize()
+        }
+    }
+    private var detailPicker: some View {
+        Picker("Agent", selection: Binding(get: { model.detailProvider }, set: { model.showDetail($0) })) { ForEach(AgentProvider.allCases, id: \.self) { Text($0.source.shortName).tag($0) } }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small).frame(width: CGFloat(AgentProvider.allCases.count) * 50)
     }
     private func sectionTitle(_ title: String, _ note: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -216,8 +225,16 @@ struct WatcherPanel: View {
                 Divider().padding(.vertical, 2)
                 noteRow("clock", "右侧时间是距最近记录，不是工作时长")
                 noteRow("circle.dashed", "3 分钟无新记录显示待确认，不代表已完成")
+                Divider().padding(.vertical, 2)
+                Text(appVersion).font(.system(size: 10)).foregroundStyle(secondary).textSelection(.enabled)
             }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14)
         }
+    }
+    private var appVersion: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        guard Bundle.main.bundleURL.pathExtension == "app", let version = info["CFBundleShortVersionString"] as? String else { return "a-watcher 开发版本" }
+        let build = info["CFBundleVersion"] as? String
+        return "a-watcher \(version)" + (build.map { $0 == version ? "" : " (\($0))" } ?? "")
     }
     private func iconRow(_ state: ActivityUpdate, _ title: String, _ description: String) -> some View {
         HStack(spacing: 10) {
