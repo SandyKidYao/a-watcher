@@ -273,7 +273,8 @@ import Sparkle
         model.quotas[.codex] = snapshot([["id": "codex:primary_window", "name": "Codex", "seconds": 18000, "usedPercent": 22, "resetsAt": now.timeIntervalSinceReferenceDate + 9000],
                                 ["id": "codex:secondary_window", "name": "Codex", "seconds": 604800, "usedPercent": 38, "resetsAt": now.timeIntervalSinceReferenceDate + 3.2 * day]])
         model.quotas[.claude] = snapshot([["id": "five_hour", "name": "Claude", "seconds": 18000, "usedPercent": 14, "resetsAt": now.timeIntervalSinceReferenceDate + 6000],
-                                      ["id": "seven_day", "name": "Claude", "seconds": 604800, "usedPercent": 57, "resetsAt": now.timeIntervalSinceReferenceDate + 2.1 * day]])
+                                      ["id": "seven_day", "name": "Claude", "seconds": 604800, "usedPercent": 57, "resetsAt": now.timeIntervalSinceReferenceDate + 2.1 * day],
+                                      ["id": "scoped-0", "name": "Fable", "seconds": 604800, "usedPercent": 94]])
         model.quotaErrors[.codex] = nil; model.quotaErrors[.claude] = nil
         let calendar = model.historyCalendar
         var seed: UInt64 = 0x5eed
@@ -306,6 +307,12 @@ import Sparkle
         model.showDetail(.dsh); await shot("dsh-detail")
         model.navigate(.history); model.applyShowcaseHistory(sources); await shot("history")
         model.navigate(.help); await shot("help")
+        model.navigate(.home)
+        model.quotas[.claude] = nil
+        model.quotaErrors[.claude] = QuotaFailure(.noCredentials)
+        await shot("home-claude-signed-out")
+        model.quotaErrors[.codex] = QuotaFailure(.offline)
+        await shot("home-no-quota")
         exportIconStates(to: directory)
         panel?.close()
     }

@@ -93,8 +93,10 @@ struct WatcherPanel: View {
         VStack(spacing: 0) {
             Divider().padding(.horizontal, 12)
             HStack(spacing: 3) {
-                ForEach(AgentProvider.allCases.filter { $0.source.quotaClient != nil }, id: \.self) { provider in
-                    quotaButton(provider, remaining: model.accountQuota(provider)?.windows.first(where: provider.source.weeklyWindow)?.remainingPercent)
+                ForEach(AgentProvider.allCases, id: \.self) { provider in
+                    if model.accountQuotaError(provider) == nil, let window = model.accountQuota(provider)?.lowestRemainingWindow {
+                        quotaButton(provider, window: window)
+                    }
                 }
                 Spacer(minLength: 2)
                 Button { model.navigate(.history) } label: {
@@ -112,15 +114,20 @@ struct WatcherPanel: View {
             }.padding(.horizontal, 10).frame(height: 40)
         }
     }
-    private func quotaButton(_ provider: AgentProvider, remaining: Int?) -> some View {
-        Button { model.showDetail(provider) } label: {
+    private func quotaButton(_ provider: AgentProvider, window: QuotaWindow) -> some View {
+        let summary = "\(provider.name) · \(windowLabel(window)) 剩余 \(window.remainingPercent)%"
+        return Button { model.showDetail(provider) } label: {
             HStack(spacing: 3) {
                 AgentIcon(provider: provider, size: 18)
-                QuotaRing(remaining: remaining, stale: model.accountQuotaError(provider) != nil)
+                QuotaRing(remaining: window.remainingPercent)
             }.frame(height: 28).padding(.horizontal, 1).contentShape(Rectangle())
         }.buttonStyle(QuietButtonStyle())
-            .help(provider.name + " · " + (provider.source.quotaClient == nil ? provider.source.quotaNote : "7 日剩余 " + (remaining.map { "\($0)%" } ?? "暂不可用")) + (model.accountQuotaError(provider) != nil ? " · 数据未刷新" : "") + "；点击查看详情")
-            .accessibilityLabel(provider.name + "，7 日剩余 " + (remaining.map { "\($0)%" } ?? "未知") + "，查看详情")
+            .help(summary + "，点击查看详情")
+            .accessibilityLabel(summary + "，查看详情")
+    }
+    private func windowLabel(_ window: QuotaWindow) -> String {
+        if window.name == "Codex" || window.name == "Claude" || window.name == window.shortLabel { return window.shortLabel }
+        return "\(window.name) · \(window.shortLabel)"
     }
     /// One page per Agent: account quota (all devices) above local usage (this Mac).
     private var details: some View {
@@ -137,7 +144,7 @@ struct WatcherPanel: View {
                     ForEach(quota.windows) { window in
                         HStack(alignment: .firstTextBaseline) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(window.name == "Codex" ? window.shortLabel : "\(window.name) · \(window.shortLabel)")
+                                Text(windowLabel(window))
                                 if let date = window.resetsAt { Text("重置 \(date.formatted(date: .abbreviated, time: .shortened))").font(.system(size: 10)).foregroundStyle(secondary) }
                             }
                             Spacer()
@@ -146,7 +153,6 @@ struct WatcherPanel: View {
                     }
                     if quota.unlimitedCredits { row("积分", "无限") } else if let balance = quota.creditBalance { row("积分余额", balance) }
                     if provider.source.billing {
-                        if !quota.windows.contains(where: { $0.id == "seven_day" }) { row("7 日剩余", "未知") }
                         if let billing = quota.claudeBilling {
                             row("额外用量计费", billing.enabled.map { $0 ? "已启用" : "未启用" } ?? "未知")
                             if billing.enabled != false {

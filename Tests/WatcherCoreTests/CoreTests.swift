@@ -91,6 +91,23 @@ func quotaWindowIsDataDrivenAndInvalidSiblingsAreSkipped() throws {
     let snapshot = try QuotaDecoder.decode(data, binding: "test")
     try expect(snapshot.windows.count == 1); try expect(snapshot.windows.first?.shortLabel == "7d"); try expect(snapshot.windows.first?.remainingPercent == 68)
 }
+func minimumQuotaIncludesTimeAndModelWindows() throws {
+    let codex = try QuotaDecoder.decode(json([
+        "rate_limit": ["primary_window": ["used_percent": 90.2, "limit_window_seconds": 18000],
+                       "secondary_window": ["used_percent": 30, "limit_window_seconds": 604800]],
+        "additional_rate_limits": [["limit_name": "Model", "rate_limit": ["primary_window": ["used_percent": 90.7]]]]
+    ]), binding: "test")
+    let model = try require(codex.lowestRemainingWindow)
+    try expect(model.name == "Model" && model.remainingPercent == 9)
+
+    let shortOnly = try ClaudeQuotaDecoder.decode(json([
+        "five_hour": ["utilization": 85], "seven_day": ["utilization": NSNull()]
+    ]), binding: "test")
+    try expect(shortOnly.lowestRemainingWindow?.id == "five_hour" && shortOnly.lowestRemainingWindow?.remainingPercent == 15)
+
+    let creditsOnly = try QuotaDecoder.decode(json(["credits": ["unlimited": true, "balance": "50"]]), binding: "test")
+    try expect(creditsOnly.lowestRemainingWindow == nil)
+}
 func missingQuotaNeverMeansZeroOrAnotherAccount() throws {
     try expectThrows { try QuotaDecoder.decode(json(["rate_limit": [:]]), binding: "test") }
     try expectThrows { try QuotaDecoder.decode(json(["account_id": "other", "rate_limit": [:]]), binding: "test", accountID: "current") }
@@ -618,6 +635,7 @@ func claudeQuotaWindowsAndBilling() throws {
     try expect(value.windows.count == 3)
     try expect(value.windows[0].remainingPercent == 74 && value.windows[0].resetsAt != nil)
     try expect(value.windows[1].remainingPercent == 30 && value.windows[2].remainingPercent == 0)
+    try expect(value.lowestRemainingWindow?.remainingPercent == 0)
     let billing = try require(value.claudeBilling)
     try expect(billing.remainingBudget?.amount == 37.5)
     try expect(billing.spent?.amount == 12.5 && billing.spent?.currency == "USD")
@@ -627,7 +645,7 @@ func claudeQuotaWindowsAndBilling() throws {
 func claudeQuotaMissingValuesStayUnknown() throws {
     let value = try ClaudeQuotaDecoder.decode(json(["five_hour": ["utilization": true], "seven_day": NSNull(),
         "extra_usage": ["is_enabled": true, "used_credits": NSNull(), "monthly_limit": NSNull()]]), binding: "synthetic")
-    try expect(value.windows.isEmpty)
+    try expect(value.windows.isEmpty && value.lowestRemainingWindow == nil)
     try expect(value.claudeBilling?.remainingBudget == nil)
     try expect(value.claudeBilling?.spent == nil)
     try expectThrows { try ClaudeQuotaDecoder.decode(json(["seven_day": ["utilization": -2]]), binding: "synthetic") }
@@ -712,7 +730,7 @@ func claudeModernSpendAndWindowFormats() throws {
         "extra_usage": ["is_enabled": true, "used_credits": 1, "monthly_limit": 2]
     ]), binding: "synthetic")
     try expect(value.windows.count == 3 && value.windows[0].resetsAt == value.windows[1].resetsAt)
-    try expect(value.windows[2].name == "Fable")
+    try expect(value.lowestRemainingWindow?.name == "Fable" && value.lowestRemainingWindow?.remainingPercent == 60)
     try expect(value.claudeBilling?.spent?.amount == 12.345 && value.claudeBilling?.limit?.amount == 50)
     try expect(value.claudeBilling?.balance?.amount == 9)
     let legacy = try ClaudeQuotaDecoder.decode(json(["extra_usage": ["is_enabled": true, "currency": "JPY", "decimal_places": 0, "used_credits": 100, "monthly_limit": 500]]), binding: "synthetic")
@@ -834,6 +852,7 @@ func piStatusBridgeAndCoalescedCompletions() async throws {
         do { try partialLineWaitsForNewline(); print("PASS partialLineWaitsForNewline") } catch { failures += 1; print("FAIL partialLineWaitsForNewline: \(error)") }
         do { try oversizedLineTailCannotBecomeARecord(); print("PASS oversizedLineTailCannotBecomeARecord") } catch { failures += 1; print("FAIL oversizedLineTailCannotBecomeARecord: \(error)") }
         do { try quotaWindowIsDataDrivenAndInvalidSiblingsAreSkipped(); print("PASS quotaWindowIsDataDrivenAndInvalidSiblingsAreSkipped") } catch { failures += 1; print("FAIL quotaWindowIsDataDrivenAndInvalidSiblingsAreSkipped: \(error)") }
+        do { try minimumQuotaIncludesTimeAndModelWindows(); print("PASS minimumQuotaIncludesTimeAndModelWindows") } catch { failures += 1; print("FAIL minimumQuotaIncludesTimeAndModelWindows: \(error)") }
         do { try missingQuotaNeverMeansZeroOrAnotherAccount(); print("PASS missingQuotaNeverMeansZeroOrAnotherAccount") } catch { failures += 1; print("FAIL missingQuotaNeverMeansZeroOrAnotherAccount: \(error)") }
         do { try await persistedIndexSurvivesRestartAndTruncation(); print("PASS persistedIndexSurvivesRestartAndTruncation") } catch { failures += 1; print("FAIL persistedIndexSurvivesRestartAndTruncation: \(error)") }
         do { try await forkReplayIsExcludedButOwnRequestsRemain(); print("PASS forkReplayIsExcludedButOwnRequestsRemain") } catch { failures += 1; print("FAIL forkReplayIsExcludedButOwnRequestsRemain: \(error)") }
@@ -854,7 +873,7 @@ func piStatusBridgeAndCoalescedCompletions() async throws {
         do { try await projectAnchorSurvivesIndexRestart(); print("PASS projectAnchorSurvivesIndexRestart") } catch { failures += 1; print("FAIL projectAnchorSurvivesIndexRestart: \(error)") }
         do { try staleOrUnknownEvidenceShowsIdleIcon(); print("PASS staleOrUnknownEvidenceShowsIdleIcon") } catch { failures += 1; print("FAIL staleOrUnknownEvidenceShowsIdleIcon: \(error)") }
         do { try workingCountExcludesWaitingAndStaleSessions(); print("PASS workingCountExcludesWaitingAndStaleSessions") } catch { failures += 1; print("FAIL workingCountExcludesWaitingAndStaleSessions: \(error)") }
-        print("\(50 + (nativeEvents ? 2 : 0)) checks, \(failures) failures")
+        print("\(51 + (nativeEvents ? 2 : 0)) checks, \(failures) failures")
         if failures > 0 { exit(1) }
     }
 }

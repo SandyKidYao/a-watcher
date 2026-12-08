@@ -67,7 +67,6 @@ public struct AgentSource: Sendable {
     public var quotaAuthFile: String? = nil
     public var automaticQuotaInterval: TimeInterval = 0
     public var quotaClient: (@Sendable (URL, URL) -> any AgentQuotaClient)? = nil
-    public var weeklyWindow: @Sendable (QuotaWindow) -> Bool = { _ in false }
     /// Shown on the detail page when the source has no account quota client.
     public var quotaNote = "额度取决于模型服务商"
     /// Session log format generation encoded in a file name; nil = not a log.
@@ -129,8 +128,7 @@ extension AgentProvider {
         applicationID: "com.openai.codex", darkAsset: "codex-dark", reasoning: true, quotaAuthFile: "auth.json",
         quotaClient: { root, directory in
             CodexQuotaClient(root: root, cacheFile: directory.appendingPathComponent("quota-\(stableHash(root.path).prefix(16)).json"))
-        },
-        weeklyWindow: { $0.name == "Codex" && $0.seconds == 604800 }
+        }
     )
 
     private static let claudeSource = AgentSource(
@@ -140,8 +138,7 @@ extension AgentProvider {
         headerDirectory: { $0["cwd"] as? String }, billing: true, automaticQuotaInterval: 600,
         quotaClient: { root, directory in
             ClaudeQuotaClient(root: root, cacheFile: directory.appendingPathComponent("quota-claude-\(stableHash(root.path).prefix(16)).json"))
-        },
-        weeklyWindow: { $0.id == "seven_day" }
+        }
     )
 
     private static let piSource = AgentSource(

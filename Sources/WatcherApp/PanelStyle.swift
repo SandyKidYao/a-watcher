@@ -52,23 +52,16 @@ struct SessionStatusIcon: View {
 }
 
 struct QuotaRing: View {
-    let remaining: Int?
-    var stale = false
+    let remaining: Int
     @Environment(\.colorScheme) private var scheme
-    private var color: Color { stale || (remaining ?? 100) <= 15 ? PanelStyle.warning(scheme) : PanelStyle.statusColor(.running, scheme) }
+    private var color: Color { remaining <= 15 ? PanelStyle.warning(scheme) : PanelStyle.statusColor(.running, scheme) }
     var body: some View {
         ZStack {
-            if let remaining {
-                Circle().stroke(PanelStyle.secondary(scheme).opacity(0.18), lineWidth: 2.5)
-                Circle().trim(from: 0, to: CGFloat(min(100, max(0, remaining))) / 100)
-                    .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
-                if stale { Circle().fill(PanelStyle.warning(scheme)).frame(width: 4, height: 4) }
-            } else {
-                Circle().stroke(PanelStyle.secondary(scheme).opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
-                Rectangle().fill(PanelStyle.secondary(scheme)).frame(width: 6, height: 1.5)
-            }
+            Circle().stroke(PanelStyle.secondary(scheme).opacity(0.18), lineWidth: 2.5)
+            Circle().trim(from: 0, to: CGFloat(remaining) / 100)
+                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
         }.frame(width: 19, height: 19).padding(2)
-            .accessibilityLabel(remaining.map { "剩余 \($0)%" } ?? "剩余额度未知")
+            .accessibilityLabel("剩余 \(remaining)%")
     }
 }
 

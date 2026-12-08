@@ -52,12 +52,15 @@ struct UsageHistoryView: View {
                 HStack(alignment: .top, spacing: 25) {
                     VStack(spacing: 10) {
                         ForEach(model.historyScope.map { [$0] } ?? AgentProvider.allCases, id: \.self) { provider in
-                            HStack(spacing: 7) {
-                                AgentIcon(provider: provider, size: 18)
-                                Text(provider.source.shortName).foregroundStyle(secondary)
-                                Spacer()
-                                Text(model.historyValue(provider)).monospacedDigit()
-                            }
+                            Button { model.showDetail(provider) } label: {
+                                HStack(spacing: 7) {
+                                    AgentIcon(provider: provider, size: 18)
+                                    Text(provider.source.shortName).foregroundStyle(secondary)
+                                    Spacer()
+                                    Text(model.historyValue(provider)).monospacedDigit()
+                                    Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(secondary)
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(QuietButtonStyle()).help("查看\(provider.name)详情")
                         }
                     }.frame(width: 180)
                     VStack(spacing: 10) {

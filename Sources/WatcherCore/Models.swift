@@ -152,6 +152,7 @@ public struct QuotaSnapshot: Codable, Sendable, Equatable {
     public var binding: String
     public var capturedAt: Date
     public var windows: [QuotaWindow]
+    public var lowestRemainingWindow: QuotaWindow? { windows.max { $0.usedPercent < $1.usedPercent } }
     public var creditBalance: String?
     public var unlimitedCredits: Bool
     public var claudeBilling: ClaudeBilling? = nil
